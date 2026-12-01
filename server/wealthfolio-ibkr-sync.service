@@ -1,0 +1,12 @@
+[Unit]
+Description=Import IBKR Flex Query activities into Wealthfolio
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/wealthfolio-ibkr-sync.env
+WorkingDirectory=/root/wealthfolio_ibkr_sync/wealthfolio-ibkr-addon
+# nvm installs Node per user; point at its node binary (adjust the version)
+ExecStart=/bin/bash -lc 'source /root/.nvm/nvm.sh && npx tsx server/run.ts --commit'
+TimeoutStartSec=20min

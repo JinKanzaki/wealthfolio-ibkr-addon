@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily IBKR → Wealthfolio import
+
+[Timer]
+# After IBKR has finalised the previous trading day
+OnCalendar=*-*-* 07:43:00 Europe/Vienna
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

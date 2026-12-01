@@ -216,3 +216,8 @@ MIT License — see [LICENSE](LICENSE) for details.
 - [This Fork](https://github.com/JinKanzaki/wealthfolio-ibkr-addon)
 - [Issue Tracker](https://github.com/JinKanzaki/wealthfolio-ibkr-addon/issues)
 - [Wealthfolio](https://wealthfolio.app)
+
+## Server-side sync (no browser needed)
+
+The addon's auto-fetch only runs while Wealthfolio is open in a browser. To import
+on a schedule from a server instead, see [server/README.md](server/README.md).

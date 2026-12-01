@@ -32,7 +32,8 @@
     "lint": "tsc --noEmit",
     "type-check": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "sync": "tsx server/run.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.0.1",
@@ -50,7 +51,7 @@
     "@tailwindcss/vite": "^4.1.13",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
-    "@types/node": "^20.0.0",
+    "@types/node": "^20.19.0",
     "@types/papaparse": "^5.3.14",
     "@types/react": "^19.1.1",
     "@types/react-dom": "^19.1.1",
@@ -65,7 +66,8 @@
     "tailwindcss": "^4.1.13",
     "typescript": "^5.9.2",
     "vite": "^7.1.5",
-    "vitest": "^3.2.4"
+    "vitest": "^3.2.4",
+    "tsx": "^4.20.0"
   },
   "files": [
     "dist/",
