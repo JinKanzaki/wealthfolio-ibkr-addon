@@ -6,12 +6,12 @@
   "main": "dist/addon.js",
   "author": "Nikolai Trukhin",
   "license": "MIT",
-  "homepage": "https://github.com/CoolONEOfficial/wealthfolio-ibkr-addon",
+  "homepage": "https://github.com/JinKanzaki/wealthfolio-ibkr-addon",
   "repository": {
     "type": "git",
-    "url": "https://github.com/CoolONEOfficial/wealthfolio-ibkr-addon"
+    "url": "https://github.com/JinKanzaki/wealthfolio-ibkr-addon"
   },
-  "bugs": "https://github.com/CoolONEOfficial/wealthfolio-ibkr-addon/issues",
+  "bugs": "https://github.com/JinKanzaki/wealthfolio-ibkr-addon/issues",
   "keywords": [
     "wealthfolio",
     "addon",

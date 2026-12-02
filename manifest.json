@@ -120,8 +120,8 @@
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
-  "homepage": "https://github.com/CoolONEOfficial/wealthfolio-ibkr-addon",
-  "repository": "https://github.com/CoolONEOfficial/wealthfolio-ibkr-addon",
+  "homepage": "https://github.com/JinKanzaki/wealthfolio-ibkr-addon",
+  "repository": "https://github.com/JinKanzaki/wealthfolio-ibkr-addon",
   "license": "MIT",
   "keywords": ["ibkr", "interactive-brokers", "import", "multi-currency", "flex-query"]
 }
