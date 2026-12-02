@@ -76,9 +76,13 @@ setHttpClient({
 
 const isCashSymbol = (symbol?: string | null) => !symbol || symbol.startsWith("$CASH");
 
-/** Exchange-agnostic ticker for fingerprints: ASML.AS, ASML → ASML; BRK.B, BRK-B → BRK. */
-function baseSymbol(symbol: string | null | undefined, currency: string): string {
-  if (isCashSymbol(symbol)) return `$CASH-${currency}`;
+/**
+ * Exchange-agnostic ticker for fingerprints: ASML.AS, ASML → ASML; BRK.B, BRK-B → BRK.
+ * Tax rows count as cash: IBKR attaches the stock to withholding tax, but Wealthfolio
+ * stores TAX activities without a symbol.
+ */
+function baseSymbol(symbol: string | null | undefined, currency: string, activityType?: string): string {
+  if (isCashSymbol(symbol) || activityType === "TAX") return `$CASH-${currency}`;
   return String(symbol).toUpperCase().split(/[.\-]/)[0];
 }
 
@@ -136,7 +140,7 @@ async function getExistingFingerprints(accountId: string, currency: string) {
     for (const a of findRowArray(res, ["activities"])) {
       out.push({
         activityDate: toDateString(a.date),
-        assetId: baseSymbol(a.symbol, a.currency ?? currency),
+        assetId: baseSymbol(a.symbol, a.currency ?? currency, a.activityType),
         activityType: a.activityType,
         quantity: a.quantity ?? 0,
         unitPrice: a.unitPrice ?? 0,
@@ -316,7 +320,7 @@ async function main(): Promise<number> {
     if (forAccount.length === 0) continue;
 
     const existing = account.id.startsWith("dry-run-") ? [] : await getExistingFingerprints(account.id, currency);
-    const shadows = forAccount.map((a, i) => ({ ...a, symbol: baseSymbol(a.symbol, currency), __i: i }));
+    const shadows = forAccount.map((a, i) => ({ ...a, symbol: baseSymbol(a.symbol, currency, a.activityType), __i: i }));
     const { unique } = filterDuplicateActivities(shadows as any, existing as any);
     const keep = (unique as any[]).map((u) => forAccount[u.__i]);
     skippedExisting += forAccount.length - keep.length;
