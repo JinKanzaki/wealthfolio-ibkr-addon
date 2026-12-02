@@ -2,7 +2,7 @@
 
 A comprehensive import solution for Interactive Brokers (IBKR) activity statements with multi-currency support and Flex Query API integration.
 
-> **This is a community fork** of [CoolONEOfficial/wealthfolio-ibkr-addon](https://github.com/CoolONEOfficial/wealthfolio-ibkr-addon), ported to Wealthfolio SDK 3.9.0 by [JinKanzaki](https://github.com/JinKanzaki) with assistance from Claude (Anthropic). The original addon was built for SDK 2.0 and stopped working with Wealthfolio 3.x. This fork fixes compatibility, adds FOREX transfer linking, and documents the exact Flex Query configuration required to make it work.
+> **This is a community fork** of [CoolONEOfficial/wealthfolio-ibkr-addon](https://github.com/CoolONEOfficial/wealthfolio-ibkr-addon), ported to Wealthfolio SDK 3.9.0 by [JinKanzaki](https://github.com/JinKanzaki) with assistance from Claude (Anthropic). The original addon was built for SDK 2.0 and stopped working with Wealthfolio 3.x. This fork fixes compatibility, adds FOREX transfer linking, adds a server-side sync that runs without a browser, and documents the exact Flex Query configuration required to make it work.
 >
 > **Honest disclosure:** This fork was almost entirely a trial-and-error process guided by Claude. It works, but treat it as community software — test it carefully before relying on it.
 
@@ -17,10 +17,11 @@ A comprehensive import solution for Interactive Brokers (IBKR) activity statemen
 - **Form sandbox fix** — replaced `<form>` elements with `<div>` + onClick since sandbox blocks form submission
 - **Symbol override** — added manual mapping for BRK B → BRK-B to prevent wrong ticker resolution
 - **Flex Query configuration** — documented the exact setup that actually works (see below)
+- **Server-side sync** — a Node runner that imports on a schedule from a server (e.g. a Proxmox LXC) through Wealthfolio's MCP endpoint, including new currency accounts and FX pair linking (see [Server-Side Sync](#server-side-sync-recommended-for-automatic-imports))
 
 ## Features
 
-- **Flex Query API**: Automatically fetch transactions via IBKR Flex Query with configurable auto-fetch (max once per 6 hours)
+- **Flex Query API**: Fetch transactions via IBKR Flex Query, from the addon or on a schedule from a server
 - **CSV Import**: Upload multiple IBKR activity statement CSV files in a single import session
 - **Multi-Currency Support**: Automatically detects currencies (EUR, USD, GBP, DKK etc.) and creates separate accounts per currency
 - **FOREX Transfer Linking**: Automatically pairs currency conversion legs to prevent health center errors
@@ -129,10 +130,29 @@ After saving the Flex Query, the Query ID appears at the top of the query detail
 
 ### Subsequent Imports
 
-With auto-fetch enabled, the addon will automatically fetch and import new transactions whenever Wealthfolio's portfolio updates (max once per 6 hours). Deduplication prevents re-importing existing transactions.
+For hands-off daily imports, use the [server-side sync](#server-side-sync-recommended-for-automatic-imports).
+
+The addon's own auto-fetch runs only while Wealthfolio is open in a browser: it triggers when the portfolio updates (max once per 6 hours) and does nothing while no tab is open. It also does not link FOREX transfer pairs; the manual wizard and the server-side sync do. Deduplication prevents re-importing existing transactions either way.
+
+## Server-Side Sync (Recommended for Automatic Imports)
+
+`server/` contains a small Node runner that does the same import without a browser, so it can run daily from a server or LXC via a systemd timer. It reuses the addon's Flex fetch, parsing, ticker resolution, conversion and deduplication, and writes through Wealthfolio's built-in MCP endpoint (`/mcp`) with an access token.
+
+Each run:
+
+- downloads the Flex statement (same Flex Query as above)
+- creates any missing `<group> - <CURRENCY>` account, e.g. `IBKR - JPY` after a first yen trade
+- skips activities already in Wealthfolio, then validates the rest before importing; nothing is imported if a row is invalid
+- links the two legs of each FX conversion
+- saves the validation and import results as JSON for every run
+
+`pnpm sync` is a dry run that changes nothing; `pnpm sync --commit` imports. Setup, configuration and the systemd timer are described in [server/README.md](server/README.md).
+
+Requires Wealthfolio with MCP enabled and an access token, and Node.js 20+ on the server.
 
 ## Known Limitations
 
+- **Addon auto-fetch needs an open browser tab**: Wealthfolio runs addons in the browser, so the addon cannot import on its own schedule. Use the server-side sync for that.
 - **6 unlinked FOREX transfers**: Tiny rounding/remainder legs from currency conversions (~$0.01-$1.00) may remain unlinked in the Health Center. Mark these as "External" manually — they have no meaningful impact on returns.
 - **Ticker resolution**: Without Yahoo Finance API access (blocked by CSP), ticker resolution falls back to Wealthfolio's built-in search and symbol+exchange matching. Most common stocks resolve correctly. For any that don't, edit the asset manually in Wealthfolio.
 - **BRK B**: Mapped to BRK-B via hardcoded override. Other unusual tickers may need manual correction.
@@ -208,7 +228,7 @@ MIT License — see [LICENSE](LICENSE) for details.
 ## Credits
 
 - Original addon: [Nikolai Trukhin (CoolONEOfficial)](https://github.com/CoolONEOfficial/wealthfolio-ibkr-addon)
-- SDK 3.9 port and FOREX linking: [JinKanzaki](https://github.com/JinKanzaki) with [Claude](https://claude.ai) (Anthropic)
+- SDK 3.9 port, FOREX linking and server-side sync: [JinKanzaki](https://github.com/JinKanzaki) with [Claude](https://claude.ai) (Anthropic)
 
 ## Links
 
@@ -216,8 +236,3 @@ MIT License — see [LICENSE](LICENSE) for details.
 - [This Fork](https://github.com/JinKanzaki/wealthfolio-ibkr-addon)
 - [Issue Tracker](https://github.com/JinKanzaki/wealthfolio-ibkr-addon/issues)
 - [Wealthfolio](https://wealthfolio.app)
-
-## Server-side sync (no browser needed)
-
-The addon's auto-fetch only runs while Wealthfolio is open in a browser. To import
-on a schedule from a server instead, see [server/README.md](server/README.md).
