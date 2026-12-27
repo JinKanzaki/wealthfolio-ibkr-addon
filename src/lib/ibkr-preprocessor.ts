@@ -2,6 +2,7 @@ import { IBKRTransactionRow, IBKRClassification, CsvRowData } from "../presets/t
 import { debug } from "./debug-logger";
 import { normalizeNumericValue } from "./validation-utils";
 import { EXCHANGE_TO_CURRENCY } from "./exchange-utils";
+import { mapDividendRights, type RightsMappingResult, type UnderlyingMap } from "./rights-dividend-mapper";
 
 /**
  * Convert CsvRowData to IBKRTransactionRow type.
@@ -250,7 +251,11 @@ function classifyIBKRTransaction(row: IBKRTransactionRow): IBKRClassification {
   // - Section 2 (Dividends): ActivityCode="DIV" for dividend, "FRTAX" for foreign tax
   // Check both formats
   const isDividendByDescription = description.toUpperCase().includes("CASH DIVIDEND");
-  const isDividendByActivityCode = activityCode === "DIV";
+  // Section 2 "Type" column (normalized into Notes/Codes) is "Dividends" for every
+  // dividend payment, whatever the description says (e.g. "EXPIRE DIVIDEND RIGHT"
+  // for dividends paid through a dividend-right instrument)
+  const isDividendByType = notesCodes === "Dividends";
+  const isDividendByActivityCode = activityCode === "DIV" || isDividendByType;
   const isTaxByActivityCode = activityCode === "FRTAX";
 
   // Withholding Tax rows (Notes/Codes = "Withholding Tax")
@@ -617,16 +622,34 @@ function getDividendAmount(row: IBKRTransactionRow): string | undefined {
  * @param data Raw CSV data
  * @returns Preprocessed data with _IBKR_TYPE column and filtered rows
  */
-export function preprocessIBKRData(data: CsvRowData[]): {
+export function preprocessIBKRData(
+  data: CsvRowData[],
+  knownUnderlyings: UnderlyingMap = {},
+): {
   processedData: CsvRowData[];
   skipped: number;
   classifications: Map<string, number>;
+  /** Dividends paid through a dividend right whose share could not be identified (not imported) */
+  unmappedRights: CsvRowData[];
+  /** Dividend-right rows rewritten to their share */
+  mappedRights: RightsMappingResult["mapped"];
+  /** Share identities known after this statement (persist and pass back in next time) */
+  underlyings: UnderlyingMap;
 } {
   const processedData: CsvRowData[] = [];
   let skippedCount = 0;
   const classifications = new Map<string, number>();
 
-  for (const row of data) {
+  // Dividends paid through a temporary dividend-right instrument (scrip/DRIP
+  // elections) are booked under the right's symbol and ISIN; attribute them to the share
+  const rights = mapDividendRights(data, knownUnderlyings);
+  for (const row of rights.unmapped) {
+    debug.warn(
+      `[IBKR Preprocessor] Dividend right ${row.Symbol} (${row.TradeMoney} ${row.CurrencyPrimary}) could not be matched to a share; not imported`,
+    );
+  }
+
+  for (const row of rights.rows) {
     const ibkrRow = asIBKRRow(row);
     const classification = classifyIBKRTransaction(ibkrRow);
 
@@ -897,6 +920,9 @@ export function preprocessIBKRData(data: CsvRowData[]): {
     processedData,
     skipped: skippedCount,
     classifications,
+    unmappedRights: rights.unmapped,
+    mappedRights: rights.mapped,
+    underlyings: rights.underlyings,
   };
 }
 
