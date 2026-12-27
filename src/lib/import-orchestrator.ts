@@ -10,6 +10,7 @@ import { getErrorMessage, formatDateToISO } from "./shared-utils";
 import type { Account, HostAPI, ActivityImport, QuoteSummary } from "@wealthfolio/addon-sdk";
 import type { AccountPreview, TransactionGroup, ActivityFingerprint, ConversionError } from "../types";
 import { preprocessIBKRData } from "./ibkr-preprocessor";
+import type { RightsMappingResult, UnderlyingMap } from "./rights-dividend-mapper";
 import { resolveTickersFromIBKR } from "./ticker-resolution-service";
 import { convertToActivityImports } from "./activity-converter";
 import { splitFXConversions, SkippedFXConversion } from "./fx-transaction-splitter";
@@ -30,6 +31,15 @@ export interface ProcessAndResolveResult {
   skippedCount: number;
   /** FX conversions that were skipped (missing accounts, etc.) */
   skippedFXConversions: SkippedFXConversion[];
+  /** Dividend-right rows attributed to their share */
+  mappedRights?: RightsMappingResult["mapped"];
+  /** Share identities known after this run; pass back as knownUnderlyings next time */
+  underlyings?: UnderlyingMap;
+}
+
+export interface ProcessAndResolveOptions {
+  /** Share identities remembered from earlier statements (UnderlyingSymbol → share) */
+  knownUnderlyings?: UnderlyingMap;
 }
 
 /**
@@ -80,10 +90,14 @@ export async function processAndResolveData(
   parsedData: CsvRowData[],
   accountPreviews: AccountPreview[],
   searchFn: MarketSearchFn,
-  onProgress?: ProgressCallback
+  onProgress?: ProgressCallback,
+  options: ProcessAndResolveOptions = {}
 ): Promise<ProcessAndResolveResult> {
   // Preprocess the raw data
-  const { processedData } = preprocessIBKRData(parsedData);
+  const { processedData, unmappedRights, mappedRights, underlyings } = preprocessIBKRData(
+    parsedData,
+    options.knownUnderlyings
+  );
 
   // Resolve tickers using market search
   // Adapt MarketSearchFn to SearchTickerFn by wrapping results with index signature
@@ -117,9 +131,23 @@ export async function processAndResolveData(
     );
   }
 
+  // Dividend rights that could not be attributed to a share are reported as
+  // conversion errors so they are never dropped silently
+  const rightsErrors: ConversionError[] = unmappedRights.map((row) => ({
+    rowIndex: Number(row.lineNumber ?? -1),
+    identifier: String(row.Symbol ?? ""),
+    message:
+      `Dividend of ${row.TradeMoney} ${row.CurrencyPrimary} paid via dividend right ${row.Symbol} ` +
+      `(${row.ISIN}) on ${row.TradeDate}: no share with UnderlyingSymbol ` +
+      `"${String(row.Symbol ?? "").split(".")[0]}" in this statement or in the remembered identities. Not imported.`,
+    rowData: row,
+  }));
+
   return {
     activities: fxSplitResult.transactions,
-    conversionErrors: conversionResult.errors,
+    conversionErrors: [...rightsErrors, ...conversionResult.errors],
+    mappedRights,
+    underlyings,
     skippedCount: conversionResult.skipped,
     skippedFXConversions: fxSplitResult.skippedConversions,
   };

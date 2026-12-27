@@ -12,7 +12,7 @@
  * Configuration comes from environment variables (see server/sync.env.example).
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Account, ActivityImport } from "@wealthfolio/addon-sdk";
 import { fetchFlexQuery, setHttpClient } from "../src/lib/flex-query-fetcher";
@@ -22,6 +22,7 @@ import { processAndResolveData } from "../src/lib/import-orchestrator";
 import { filterDuplicateActivities } from "../src/lib/activity-deduplicator";
 import { generateAccountNames } from "../src/lib/account-name-generator";
 import type { AccountPreview } from "../src/types";
+import type { UnderlyingMap } from "../src/lib/rights-dividend-mapper";
 import { McpClient } from "./mcp-client";
 import { searchYahoo } from "./yahoo-search";
 
@@ -46,9 +47,29 @@ const config = {
   accountGroup: process.env.ACCOUNT_GROUP?.trim() || "IBKR",
   logDir: process.env.SYNC_LOG_DIR?.trim() || join(process.cwd(), "sync-logs"),
 };
+// Share identities learned from earlier statements, needed to attribute dividends
+// paid through dividend rights once the share's own rows leave the rolling Flex period
+const underlyingsFile =
+  process.env.SYNC_STATE_FILE?.trim() || join(config.logDir, "underlyings.json");
 
 const runStamp = new Date().toISOString().replace(/[:.]/g, "-");
 const log = (msg: string) => console.log(`[${new Date().toISOString()}] ${msg}`);
+
+function loadUnderlyings(): UnderlyingMap {
+  if (!existsSync(underlyingsFile)) return {};
+  try {
+    return JSON.parse(readFileSync(underlyingsFile, "utf8")) as UnderlyingMap;
+  } catch (error) {
+    throw new Error(`Cannot read ${underlyingsFile}: ${error instanceof Error ? error.message : error}`);
+  }
+}
+
+function saveUnderlyings(map: UnderlyingMap): void {
+  mkdirSync(join(underlyingsFile, ".."), { recursive: true });
+  const tmp = `${underlyingsFile}.tmp`;
+  writeFileSync(tmp, JSON.stringify(map, null, 2));
+  renameSync(tmp, underlyingsFile);
+}
 
 function saveLog(name: string, data: unknown): string {
   mkdirSync(config.logDir, { recursive: true });
@@ -304,8 +325,18 @@ async function main(): Promise<number> {
   }));
 
   // 3. Shared addon pipeline: preprocess, resolve tickers, convert, split FX
-  const processed = await processAndResolveData(parsed.rows, previews, searchYahoo as any);
+  const processed = await processAndResolveData(parsed.rows, previews, searchYahoo as any, undefined, {
+    knownUnderlyings: loadUnderlyings(),
+  });
+  if (processed.underlyings) saveUnderlyings(processed.underlyings);
+  for (const m of processed.mappedRights ?? []) {
+    log(`Dividend right ${m.from} → ${m.to} (${m.date}, ${m.amount})`);
+  }
   for (const e of processed.conversionErrors) log(`Conversion error (${e.identifier}): ${e.message}`);
+  // An unmatched dividend right is money that would go missing: fail the run so it shows up
+  const unmatchedRights = processed.conversionErrors.filter(
+    (e) => String((e.rowData as Record<string, unknown> | undefined)?.SubCategory ?? "").toUpperCase() === "RIGHT"
+  ).length;
   for (const s of processed.skippedFXConversions) log(`Skipped FX conversion ${s.symbol}: ${s.reason}`);
 
   // 4. Assign accounts and drop activities that already exist
@@ -330,7 +361,7 @@ async function main(): Promise<number> {
 
   if (toImport.length === 0) {
     log("Nothing new to import");
-    return 0;
+    return unmatchedRights > 0 ? 1 : 0;
   }
 
   // 5. Validate with Wealthfolio (also resolves assets and flags its own duplicates)
@@ -339,7 +370,7 @@ async function main(): Promise<number> {
   if (realRows.length < rows.length) {
     log(`${rows.length - realRows.length} rows belong to accounts that don't exist yet; validated after --commit creates them`);
   }
-  if (realRows.length === 0) return 0;
+  if (realRows.length === 0) return unmatchedRights > 0 ? 1 : 0;
 
   const prepared: any = await mcp.callTool("prepare_activity_import", { activities: realRows });
   log(`Validation result saved to ${saveLog("prepare", { rows: realRows, prepared })}`);
@@ -370,9 +401,9 @@ async function main(): Promise<number> {
 
   if (!COMMIT) {
     log("Dry run finished. Run with --commit to import.");
-    return 0;
+    return unmatchedRights > 0 ? 1 : 0;
   }
-  if (commitRows.length === 0) return 0;
+  if (commitRows.length === 0) return unmatchedRights > 0 ? 1 : 0;
 
   // 6. Import
   const committed: any = await mcp.callTool("commit_activity_import", { activities: commitRows });
@@ -394,7 +425,7 @@ async function main(): Promise<number> {
   }
   await linkFxPairs(tradeIds);
 
-  return failed.length > 0 || committed?.success === false ? 1 : 0;
+  return failed.length > 0 || committed?.success === false || unmatchedRights > 0 ? 1 : 0;
 }
 
 main()
